@@ -4,7 +4,7 @@ STM32 firmware in C that fetches the current weather in Caen, France over **Ethe
 
 **[Download the tutorial (PDF)](https://github.com/tes-maker/stm32f767zi-ethernet-weather/raw/main/TUTORIAL.pdf)** · [Read it online](TUTORIAL.md)
 
-![Serial output](screenshots/18-uart.png)
+![Serial output](screenshots/22-uart.png)
 
 The tutorial covers the whole project with screenshots, from the CubeMX configuration to the serial output.
 

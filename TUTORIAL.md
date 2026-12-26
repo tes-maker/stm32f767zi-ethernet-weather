@@ -2,13 +2,13 @@
 
 The board connects to the Internet through its Ethernet port, asks [Open-Meteo](https://open-meteo.com) (free, no key) for the weather in Caen, and prints it on the USB serial port.
 
-![Result in the serial terminal](screenshots/18-uart.png)
+![Result in the serial terminal](screenshots/22-uart.png)
 
 *Serial output of the compiled program, run in the Renode emulator with real Internet access.*
 
 **Two ways to follow this tutorial**
 
-- **Use the supplied project** (`meteo_caen/`): import it with *File → Import… → General → Existing Projects into Workspace*, then go to [step 6](#6-build).
+- **Use the supplied project** (`meteo_caen/`): import it with *File → Import… → General → Existing Projects into Workspace*, then go to [step 7](#7-build).
 - **Build it all yourself**: start at step 1.
 
 ## Hardware and software
@@ -33,23 +33,30 @@ Name the project `meteo_caen`, choose its folder, then click **Next** and **Fini
 
 ![Project name](screenshots/03-name.png)
 
-When asked *Initialize all peripherals with their default Mode ?*, answer **Yes**. This sets up all the Ethernet pins, the UART and the LEDs in one go.
+When asked *Initialize all peripherals with their default Mode ?*, answer **No**. *Yes* would also switch on peripherals this project does not use, such as USB.
 
-![Default peripherals](screenshots/04-peripherals.png)
+![Answer No](screenshots/04-peripherals.png)
 
 Then agree to open the *Device Configuration Tool* perspective (CubeMX).
 
-## 2. Check the pins
+## 2. Enable only what you need
 
-Pins in use are shown in green.
+CubeMX knows how the board is wired, so the pins already have names:
 
-![Pinout](screenshots/05-pinout.png)
+- **orange**: reserved for a function that is still off
+- **green**: in use
 
-Under **Connectivity → ETH**, the mode must be **RMII**.
+![Pins at the start](screenshots/05-reserved.png)
+
+Three peripherals are enough. The LEDs and the blue button are already set up.
+
+### Ethernet
+
+Under **Connectivity → ETH**, set the mode to **RMII**.
 
 ![Ethernet configuration](screenshots/06-eth.png)
 
-The *GPIO Settings* tab lists the pins:
+The *GPIO Settings* tab lists the nine pins, which are now green:
 
 ![Ethernet pins](screenshots/07-eth-gpio.png)
 
@@ -65,42 +72,86 @@ The *GPIO Settings* tab lists the pins:
 | PG13 | ETH_TXD0 | transmit, bit 0 |
 | PB13 | ETH_TXD1 | transmit, bit 1 |
 
-> If you start from the bare microcontroller instead of the board, CubeMX picks other default pins for TX_EN and TXD0. Move them to PG11 and PG13, or nothing will leave the board.
+> **If you started from the bare microcontroller instead of the board**, check this table carefully: CubeMX picks other pins for TX_EN and TXD0. Move them to PG11 and PG13, or nothing will leave the board. Also check that USART3 is on PD8/PD9, and set up the LEDs (outputs PB0 `LD1`, PB7 `LD2`, PB14 `LD3`) and the button (input PC13 `USER_Btn`) with exactly these labels, because the program uses them.
 
-Under **Connectivity → USART3**, check for *Asynchronous*, **115200** baud, 8 bits, no parity, 1 stop bit. This UART (PD8/PD9) is wired to the ST-LINK, so it appears as the PC's USB serial port.
+### Serial port
 
-![USART3](screenshots/12-usart3.png)
+Under **Connectivity → USART3**, set the mode to **Asynchronous**. Check for **115200** baud, 8 bits, no parity, 1 stop bit. This UART (PD8/PD9) is wired to the ST-LINK, so it appears as the PC's USB serial port.
 
-## 3. Enable LwIP
+![USART3](screenshots/08-usart3.png)
 
-LwIP is the network stack: IP, DHCP, DNS and TCP. Under **Middleware and Software Packs → LWIP**, tick **Enabled**.
+### Debug port
 
-![Enabling LwIP](screenshots/08-lwip.png)
+Under **System Core → SYS**, set *Debug* to **Serial Wire**. This keeps PA13 and PA14 for the ST-LINK, which programs the board.
+
+![Debug port](screenshots/09-sys.png)
+
+### Result
+
+PG6 and PG7 are green too, but they only serve USB. To free them, click each one and choose **Reset_State** (optional). The pins that stay orange are off: leave them alone.
+
+![Final pinout](screenshots/10-pinout.png)
+
+## 3. Configure the clock
+
+Open the **Clock Configuration** tab. If CubeMX offers to run the automatic clock solver, answer **No**: there is only one setting to change.
+
+**HCLK is red.** The chip starts on its internal 16 MHz oscillator (HSI), but Ethernet needs HCLK to be at least 25 MHz.
+
+![HCLK too low](screenshots/11-clock-error.png)
+
+The PLL already turns these 16 MHz into 96 MHz. You only have to use it:
+
+1. In **System Clock Mux**, select **PLLCLK**.
+2. Check that **APB1 Prescaler** is **/2**. With /1, APB1 would run at 96 MHz, above its 54 MHz limit.
+
+![Clock at 96 MHz](screenshots/12-clock.png)
+
+Nothing should be red any more. The values to check, from left to right:
+
+| Setting | Value | Result |
+|---|---|---|
+| PLL Source Mux | HSI | 16 MHz |
+| PLLM | /16 | 1 MHz |
+| \*N | X 192 | 192 MHz |
+| /P | /2 | 96 MHz |
+| System Clock Mux | PLLCLK | SYSCLK = 96 MHz |
+| AHB Prescaler | /1 | HCLK = 96 MHz |
+| APB1 Prescaler | /2 | 48 MHz (54 max), also feeds USART3 |
+| APB2 Prescaler | /1 | 96 MHz (108 max) |
+
+The board's Ethernet chip supplies the separate 50 MHz clock on PA1, so there is nothing to set for it here.
+
+## 4. Enable LwIP
+
+LwIP is the network stack: IP, DHCP, DNS and TCP. Back in **Pinout & Configuration**, under **Middleware and Software Packs → LWIP**, tick **Enabled**.
+
+![Enabling LwIP](screenshots/13-lwip.png)
 
 **Platform Settings tab** (the yellow triangle): choose **LAN8742** in both lists. This is the board's Ethernet chip.
 
-![Choosing the PHY](screenshots/09-phy.png)
+![Choosing the PHY](screenshots/14-phy.png)
 
 **General Settings tab**: set **LWIP_DNS** to *Enabled*. DHCP already is.
 
-![Enabling DNS](screenshots/10-dns.png)
+![Enabling DNS](screenshots/15-dns.png)
 
 **Key Options tab**: set up the memory.
 
 | Parameter | Value | Why |
 |---|---|---|
 | `MEM_SIZE` | `10240` | the default 1600 bytes is a little tight |
-| `LWIP_RAM_HEAP_POINTER` | `0x2007D000` | puts the LwIP heap in SRAM2, which you reserve in step 4 |
+| `LWIP_RAM_HEAP_POINTER` | `0x2007D000` | puts the LwIP heap in SRAM2, which you reserve in step 5 |
 
-![LwIP memory](screenshots/11-memory.png)
+![LwIP memory](screenshots/16-memory.png)
 
 > The default address, `0x20048000`, is in the middle of your program's RAM, and the linker does not know it. Everything works while the program is small, then the variables and the network overwrite each other.
 
 Save with **Ctrl+S** and agree to generate the code.
 
-![Generating the code](screenshots/13-generate.png)
+![Generating the code](screenshots/17-generate.png)
 
-## 4. Reserve the Ethernet memory
+## 5. Reserve the Ethernet memory
 
 The Ethernet controller reads and writes memory by itself (DMA). CubeMX plans its descriptors at address `0x2007C000`, but does not update the linker script. Open `STM32F767ZITX_FLASH.ld`.
 
@@ -115,7 +166,7 @@ MEMORY
 }
 ```
 
-![Linker script](screenshots/14-linker.png)
+![Linker script](screenshots/18-linker.png)
 
 Then add this block just before `/* Remove information from the compiler libraries */`:
 
@@ -132,7 +183,7 @@ Then add this block just before `/* Remove information from the compiler librari
 
 > Do write `Decrip`, without the "s": the typo comes from ST's generated code. With the correct spelling, the section would be ignored without any error message.
 
-## 5. Add the program
+## 6. Add the program
 
 Copy two files from the supplied project:
 
@@ -184,7 +235,7 @@ int __io_putchar(int ch)
 /* USER CODE END 4 */
 ```
 
-![Completed main.c](screenshots/15-main.png)
+![Completed main.c](screenshots/19-main.png)
 
 > `MX_LWIP_Process()` keeps the whole network running, and CubeMX does not call it for you. Without it, the board never gets an IP address. Do not add `HAL_Delay()` to this loop.
 
@@ -198,21 +249,21 @@ int __io_putchar(int ch)
 
 For another city, change `CITY`, `LATITUDE` and `LONGITUDE` at the top of the file.
 
-## 6. Build
+## 7. Build
 
 Click the hammer. The console should end with `0 errors, 0 warnings`.
 
-![Build](screenshots/16-build.png)
+![Build](screenshots/20-build.png)
 
-## 7. Program the board
+## 8. Program the board
 
 Plug in the USB and Ethernet cables, then click **Run** (green triangle). The first time, accept the suggested configuration with **OK**.
 
-![Run](screenshots/17-run.png)
+![Run](screenshots/21-run.png)
 
 If CubeIDE offers to update the ST-LINK firmware, accept.
 
-## 8. Read the weather
+## 9. Read the weather
 
 In a Linux terminal:
 
@@ -234,6 +285,8 @@ The blue button (B1) requests an immediate update. The LEDs show the state:
 
 | Symptom | What to check |
 |---|---|
+| HCLK in red in CubeMX | *System Clock Mux* on PLLCLK ([step 3](#3-configure-the-clock)) |
+| APB1 in red in CubeMX | *APB1 Prescaler* on /2 |
 | Nothing in the terminal | Port (`ls /dev/ttyACM*`), 115200 baud, your user is in the `dialout` group |
 | Stuck on "Waiting for the cable…" | Are the RJ45 connector LEDs on? Is the cable connected to a router with DHCP? Is `MX_LWIP_Process()` called in the loop? |
 | "Name not found (DNS)" | The router's Internet access |
